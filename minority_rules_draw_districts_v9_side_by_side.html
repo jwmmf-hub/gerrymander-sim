@@ -1,0 +1,1007 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Minority Rules: Draw the Districts (GIS + Gerrymandering)</title>
+<style>
+  :root {
+    --cell: 30px;
+    --gap: 2px;
+    --bg: #f6f7fb;
+    --card: #ffffff;
+    --ink: #12131a;
+    --muted: #4c5566;
+    --line: #dcdfe7;
+    --soft: #eef0f6;
+    --teal: #2aa198;
+    --purple: #8a5cf6;
+  }
+  * { box-sizing: border-box; }
+  body {
+    font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+    margin: 16px;
+    line-height: 1.25;
+    background: var(--bg);
+    color: var(--ink);
+  }
+  h1 { font-size: 18px; margin: 0 0 6px; }
+  .sub { color: var(--muted); font-size: 13px; margin-bottom: 12px; max-width: 1200px; }
+  .sub b { color: var(--ink); }
+  .layout{
+    display:flex;
+    gap:16px;
+    align-items:stretch;
+    flex-wrap:wrap;
+  }
+  .leftPane{ flex:1.6; min-width:520px; }
+  .rightPane{ flex:1; min-width:320px; }
+  @media (max-width: 980px){
+    .leftPane, .rightPane{ min-width:100%; }
+  }
+.card {
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    padding: 12px;
+    background: var(--card);
+    box-shadow: 0 8px 22px rgba(0,0,0,0.06);
+  }
+  .sticky {
+    position: sticky;
+    top: 12px;
+    align-self: start;
+  }
+  .row {
+    display:flex;
+    gap:10px;
+    align-items:center;
+    flex-wrap: wrap;
+    margin: 8px 0;
+  }
+  button, select {
+    border:1px solid #cfd3dd;
+    background:#fff;
+    padding: 10px 12px;
+    border-radius: 12px;
+    cursor:pointer;
+    font-size: 13px;
+  }
+  button:hover { background:#f5f6fb; }
+  button.primary {
+    border-color:#222;
+    background:#111;
+    color:#fff;
+    font-weight: 700;
+  }
+  button.primary:hover { background:#000; }
+  button.danger { border-color:#c00; }
+  button.ghost { background:#fff; border-style:dashed; }
+  button.smallbtn { padding: 8px 10px; font-size: 12px; border-radius: 12px; }
+  button.pillbtn {
+    border-radius: 999px;
+    padding: 8px 12px;
+    font-weight: 800;
+  }
+  button.pillbtn.on {
+    background: #111;
+    border-color: #111;
+    color: #fff;
+  }
+  .grid {
+    display:grid;
+    grid-template-columns: repeat(15, var(--cell));
+    grid-template-rows: repeat(7, var(--cell));
+    gap: var(--gap);
+    margin-top: 8px;
+  }
+  .cell {
+    width: var(--cell);
+    height: var(--cell);
+    border-radius: 10px;
+    position: relative;
+    overflow: hidden;
+    outline: 1px solid rgba(0,0,0,0.04);
+  }
+  .cell:hover { filter: brightness(1.03); }
+  .voter { position:absolute; inset:0; }
+  .overlay { position:absolute; inset:0; border-radius: 10px; pointer-events:none; }
+  .border { position:absolute; inset:0; border-radius:10px; pointer-events:none; box-sizing: border-box; }
+  .chip {
+    position:absolute; top:4px; left:4px;
+    font-size: 12px; font-weight: 900;
+    color: rgba(0,0,0,0.85);
+    background: rgba(255,255,255,0.92);
+    border: 1px solid rgba(0,0,0,0.15);
+    border-radius: 999px;
+    padding: 1px 7px;
+    pointer-events:none;
+    display:flex; align-items:center; gap:6px;
+  }
+  .lock { font-size: 12px; opacity: .9; }
+  .stats { font-size: 14px; }
+  .stats b { font-weight: 900; }
+  .small { font-size: 12px; color: var(--muted); }
+  .legendDots{ display:flex; gap:8px; align-items:center; }
+  .dot{ width:12px; height:12px; border-radius:999px; display:inline-block; border:1px solid rgba(0,0,0,0.15); }
+  .g1{ background: var(--teal); }
+  .g2{ background: var(--purple); }
+  .pill {
+    display:inline-block;
+    padding:2px 10px;
+    border-radius:999px;
+    border:1px solid #e2e6f0;
+    font-size: 12px;
+    background:#fff;
+    white-space: nowrap;
+  }
+  .ok { color:#0a7; }
+  .warn { color:#a60; }
+  .bad { color:#c00; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  .bar {
+    height: 10px;
+    background: var(--soft);
+    border-radius: 999px;
+    overflow:hidden;
+    border:1px solid #e2e6f0;
+  }
+  .bar > div { height:100%; width:0%; background:#111; }
+  .split { display:grid; grid-template-columns: 1fr 1fr; gap:10px; }
+  .tipbox {
+    border:1px solid #eef0f6;
+    background:#fbfcff;
+    border-radius: 14px;
+    padding: 10px;
+  }
+  .tipbox h3 {
+    margin:0 0 6px;
+    font-size: 13px;
+    display:flex;
+    gap:8px;
+    align-items:center;
+  }
+  .banner {
+    display:flex;
+    gap:10px;
+    align-items:flex-start;
+    justify-content: space-between;
+    background: linear-gradient(90deg, rgba(42,161,152,0.12), rgba(138,92,246,0.10));
+    border: 1px solid #e2e6f0;
+    border-radius: 16px;
+    padding: 10px 12px;
+    margin-bottom: 10px;
+  }
+  .banner b { font-weight: 900; }
+  .banner .title { font-size: 13px; }
+  .banner .mission { font-size: 12px; color: #3d4657; margin-top: 4px; }
+  .badge {
+    font-size: 12px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    border:1px solid #e2e6f0;
+    background:#fff;
+    white-space:nowrap;
+  }
+  .pulse { animation: pulse 0.9s ease-in-out infinite alternate; }
+  @keyframes pulse { from { transform: scale(1); } to { transform: scale(1.03); } }
+
+  details {
+    border:1px solid #eef0f6;
+    border-radius: 14px;
+    padding: 8px 10px;
+    background:#fafbff;
+  }
+  details summary {
+    cursor:pointer;
+    font-weight: 900;
+    list-style: none;
+  }
+  details summary::-webkit-details-marker { display:none; }
+  .districtList { display:grid; grid-template-columns: 1fr; gap: 8px; margin-top: 10px; }
+  .districtRow {
+    display:flex;
+    gap:10px;
+    align-items:center;
+    justify-content: space-between;
+    border:1px solid #eef0f6;
+    border-radius: 14px;
+    padding: 8px 10px;
+    background:#fff;
+  }
+  .msg {
+    border-top: 1px dashed #e2e6f0;
+    padding-top: 10px;
+    margin-top: 10px;
+  }
+  .callout {
+    border: 1px solid #e2e6f0;
+    border-radius: 14px;
+    padding: 10px 12px;
+    background: #fbfcff;
+  }
+  .callout b { font-weight: 900; }
+  .kbd {
+    display:inline-block;
+    border:1px solid #e2e6f0;
+    background:#fff;
+    padding: 2px 8px;
+    border-radius: 10px;
+    font-size: 12px;
+  }
+
+  .confetti { position: fixed; inset: 0; pointer-events:none; overflow:hidden; }
+  .confetti span { position:absolute; width:8px; height:8px; border-radius: 2px; opacity: 0.9; animation: fall 1.5s linear forwards; }
+  @keyframes fall { from { transform: translateY(-30px) rotate(0deg); } to { transform: translateY(110vh) rotate(380deg); } }
+
+  .modalBackdrop {
+    position:fixed; inset:0;
+    background: rgba(0,0,0,0.45);
+    display:none;
+    align-items:center;
+    justify-content:center;
+    padding:14px;
+    z-index:99;
+  }
+  .modal {
+    max-width: 760px;
+    width: 100%;
+    background:#fff;
+    border-radius: 18px;
+    border:1px solid #e2e6f0;
+    box-shadow: 0 18px 50px rgba(0,0,0,0.25);
+    padding: 14px;
+  }
+  .modal h2 { margin: 0 0 8px; font-size: 16px; }
+  .steps { display:grid; gap:10px; margin-top: 8px; }
+  .step {
+    border:1px solid #eef0f6;
+    background:#fbfcff;
+    border-radius: 14px;
+    padding: 10px;
+  }
+  .step b { display:inline-block; margin-bottom: 4px; }
+  .actions { display:flex; gap:10px; justify-content:flex-end; margin-top: 12px; flex-wrap: wrap; }
+
+  .footer {
+    margin-top: 14px;
+    display:grid;
+    gap: 10px;
+  }
+  .q {
+    border:1px solid #eef0f6;
+    background:#fff;
+    border-radius: 14px;
+    padding: 10px 12px;
+  }
+  .q h3 { margin:0 0 6px; font-size: 13px; }
+  .q p { margin: 0; font-size: 13px; color:#222; }
+</style>
+</head>
+<body>
+<h1>Minority Rules: Draw the Districts</h1>
+
+<div class="sub">
+  <b>Why this is geographic + GIS:</b> GIS combines <b>where people live</b> (census + precinct data) with boundaries and rules.
+  It helps mapmakers test different district plans quickly. In this simulation, the voters stay fixed — but the <b>lines</b> can change who wins.
+</div>
+
+<div class="layout">
+  <div class="card leftPane">
+    <div class="row stats">
+      <div><b>Popular vote:</b> <span id="pv"></span></div>
+      <div style="margin-left:auto;"><b>Seats:</b> <span id="seats"></span></div>
+    </div>
+
+    <div class="row" style="margin-top:8px;">
+      <span class="pill"><b>Mission score:</b> <span id="score">—</span></span>
+      <span class="small" id="scoreExplain"></span>
+    </div>
+
+    <div id="grid" class="grid" aria-label="15 by 7 grid"></div>
+
+    <div class="small" style="margin-top:10px;">
+      District borders are <b>white</b>. District numbers show on each square. Districts have <b>21 squares</b> so there can’t be ties.
+    </div>
+  </div>
+
+  <div class="card sticky rightPane">
+    <div class="banner">
+      <div>
+        <div class="title"><b>Mission:</b> <span id="missionLine"></span></div>
+        <div class="mission" id="missionHelp"></div>
+      </div>
+      <div class="badge pulse">Win 3+ seats</div>
+    </div>
+
+    <div class="callout">
+      <div class="small"><b>Quick start:</b> 1) Pick a district → 2) Click squares → 3) Fill 21 squares (locks) → 4) Repeat → 5) <b>Check results</b>.</div>
+      <div class="small" style="margin-top:6px;">Use <span class="kbd">Undo</span> if you misclick. Use <span class="kbd">Eraser</span> to remove squares.</div>
+    </div>
+
+    <div class="row" style="margin-top:10px;">
+      <label class="small"><b>Challenge:</b></label>
+      <select id="scenarioSel"></select>
+      <button id="howto" class="ghost" type="button">How to play</button>
+    </div>
+
+    <div class="row legendDots" style="margin-top:6px;">
+      <span class="dot g1"></span><span class="small"><b id="g1Label">Group A</b></span>
+      <span class="dot g2" style="margin-left:10px;"></span><span class="small"><b id="g2Label">Group B</b></span>
+      <span class="pill" style="margin-left:auto;"><b>5 districts</b> • 21 each • connected</span>
+    </div>
+
+    <div class="tipbox" style="margin-top:10px;">
+      <h3>Step 1: Choose a district</h3>
+      <div class="row" id="districtButtons"></div>
+      <div class="small">Tip: Finish one district at a time. When it hits <b>21</b>, it locks automatically.</div>
+    </div>
+
+    <div class="split" style="margin-top:10px;">
+      <div class="tipbox">
+        <h3>Tools</h3>
+        <div class="row" style="margin-top:6px;">
+          <button id="erase" class="pillbtn" type="button">Eraser: OFF</button>
+          <button id="undo" class="smallbtn" type="button">Undo</button>
+        </div>
+        <div class="row">
+          <button id="unlock" class="smallbtn" type="button">Unlock district</button>
+          <button id="lockNow" class="smallbtn" type="button">Lock district</button>
+          <button id="clearDistricts" class="danger smallbtn" type="button">Clear all</button>
+        </div>
+        <div class="small">Locked districts can’t be edited unless you unlock them.</div>
+      </div>
+
+      <div class="tipbox">
+        <h3>Progress</h3>
+        <div class="small" style="margin-bottom:6px;">Squares assigned: <b><span id="assignedCount">0</span>/<span id="totalCount">105</span></b></div>
+        <div class="bar"><div id="progBar"></div></div>
+        <div class="row" style="margin-top:10px;">
+          <button id="check" class="primary" type="button">Check results</button>
+          <button id="hintBtn" type="button">Hint</button>
+        </div>
+        <div class="small">Seats only count when all districts are valid.</div>
+      </div>
+    </div>
+
+    <details style="margin-top:10px;">
+      <summary>Strategy ideas (pack + crack)</summary>
+      <div class="small" style="margin-top:8px;">
+        <ul style="margin:0 0 8px 18px;">
+          <li><b>Pack</b> the other group into a few districts so they “waste” extra votes.</li>
+          <li><b>Crack</b> the other group across many districts so they lose by a little in each.</li>
+        </ul>
+        <div class="small">Goal pattern: win 3 districts by about <b>11–10</b> and lose 2 by a lot.</div>
+      </div>
+    </details>
+
+    <details style="margin-top:10px;">
+      <summary>Stuck? (Open for extra help)</summary>
+      <div class="small" style="margin-top:8px;">
+        Try <b>Hint</b> first. If you still can’t solve it, you can reveal the solution — but you’ll need to confirm.
+      </div>
+      <div class="row" style="margin-top:8px;">
+        <button id="showSolutionBtn" class="ghost" type="button" title="Reveal only if you're truly stuck">Reveal solution…</button>
+      </div>
+    </details>
+
+    <div class="districtList" id="districtList"></div>
+
+    <div class="msg" id="message">
+      <div class="small">Tip: Try to win <b>3 districts by a little</b> (11–10) and lose <b>2 districts by a lot</b> (pack).</div>
+    </div>
+
+    <div id="reflectionBox" class="footer" style="display:none;">
+      <div class="q">
+        <h3>Quick reflection</h3>
+        <p><b>1)</b> Did the seat results match the popular vote? Why or why not?</p>
+      </div>
+      <div class="q">
+        <p><b>2)</b> Where did you group (“pack”) voters? Where did you spread them out?</p>
+      </div>
+      <div class="q">
+        <p><b>3)</b> One sentence: How can drawing lines change election results?</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="confetti" id="confetti" aria-hidden="true"></div>
+
+<div class="modalBackdrop" id="modalBackdrop" role="dialog" aria-modal="true" aria-labelledby="howtoTitle">
+  <div class="modal">
+    <h2 id="howtoTitle">How to play (quick guide)</h2>
+    <div class="small">
+      You are trying to win <b>3+ of 5 seats</b> for the <b>smaller group</b>. Voters are fixed. Your only tool is district lines.
+    </div>
+    <div class="steps">
+      <div class="step">
+        <b>Step 1:</b> Click a district button (1–5), then click squares to assign them.
+        <div class="small">Each district must have <b>21 squares</b>. When it reaches 21, it automatically <b>locks</b>.</div>
+      </div>
+      <div class="step">
+        <b>Step 2:</b> Keep each district <b>connected</b> (touching by sides, not corners).
+      </div>
+      <div class="step">
+        <b>Step 3:</b> Click <b>Check results</b> and compare the <b>popular vote</b> to the <b>seat outcome</b>.
+      </div>
+    </div>
+    <div class="actions">
+      <button id="closeHowTo" class="primary" type="button">Got it</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const ROWS = 7, COLS = 15;
+  const TOTAL = ROWS * COLS;
+  const D = 5;
+  const TARGET = 21;
+
+  const SCENARIOS = [{"voters":[1,1,0,0,1,1,1,1,0,1,1,0,1,0,0,1,0,0,0,1,0,1,0,0,1,1,1,1,1,1,0,0,0,0,1,0,0,0,0,0,0,0,1,1,0,1,0,1,0,0,0,1,1,1,1,1,1,0,1,0,1,1,0,0,0,0,0,0,1,0,1,0,1,0,0,0,0,1,0,0,0,0,0,0,0,1,1,0,1,0,0,0,0,1,0,0,0,0,0,0,0,1,0,1,1],"solution":[5,5,5,5,5,1,1,1,1,1,1,4,4,4,4,5,5,5,5,1,1,1,3,1,1,4,4,4,4,4,5,5,5,5,1,1,1,3,1,1,1,4,4,4,4,2,2,5,5,1,1,1,3,3,1,3,3,4,4,4,2,2,2,5,5,5,3,3,3,3,3,3,3,4,4,2,2,2,2,2,5,5,5,3,2,3,3,3,3,4,2,2,2,2,2,2,2,2,2,2,3,3,3,4,4]},{"voters":[0,1,1,1,0,1,1,0,1,1,0,1,1,1,0,1,1,0,0,0,0,0,0,1,1,0,0,0,0,1,1,0,0,0,0,0,0,1,1,0,0,1,1,0,0,0,1,1,0,0,1,1,0,0,0,0,0,1,0,1,0,0,0,0,1,0,0,1,1,0,0,0,1,0,0,1,0,0,0,1,1,1,0,0,0,1,0,0,1,1,0,0,0,1,0,0,0,1,1,1,1,1,0,0,0],"solution":[4,4,2,2,2,2,3,3,3,3,3,3,3,3,3,4,4,2,2,2,2,2,3,3,3,3,3,3,3,3,4,2,2,2,2,2,3,3,3,1,3,5,5,5,5,4,4,4,2,2,2,2,1,1,1,1,1,5,5,5,4,4,4,2,1,1,1,1,1,1,1,1,1,5,5,4,4,2,2,4,4,4,1,5,1,5,1,5,5,5,4,4,4,4,4,1,1,1,5,5,5,5,5,5,5]},{"voters":[0,1,1,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,1,0,0,1,1,0,0,1,0,1,1,1,1,1,0,0,0,0,0,1,0,0,1,0,1,0,0,0,1,0,1,0,1,0,1,0,0,0,0,0,0,0,1,1,1,0,0,1,0,0,1,0,0,0,1,0,1,1,1,1,1,1,0,1,0,0,1,0,1,0,0,1,0,0,0,1,0,0,1,1,1,0,1,0,1,1,1],"solution":[2,2,2,2,2,2,2,2,4,1,1,1,1,1,1,2,2,2,2,2,2,5,4,4,1,1,1,1,1,3,2,2,2,2,2,5,5,4,4,4,1,1,3,1,3,2,5,2,5,5,5,5,4,1,1,1,3,3,1,3,5,5,5,5,5,4,5,4,4,3,1,1,3,1,3,5,5,5,4,4,4,4,4,4,3,3,3,3,3,3,5,5,5,5,4,4,4,4,4,3,3,3,3,3,3]},{"voters":[1,1,0,0,1,1,1,0,0,0,0,1,0,0,0,1,1,1,0,0,1,1,1,0,0,0,1,0,1,0,1,0,0,0,0,1,0,1,0,1,1,1,1,0,0,1,1,1,0,1,0,0,1,1,0,0,1,1,1,1,1,0,0,1,1,0,0,0,0,1,0,0,1,0,1,1,0,0,1,0,1,1,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,1,0,0,0,0,0,0],"solution":[4,4,4,3,3,3,3,3,3,2,2,2,5,5,5,4,4,4,3,3,3,3,3,2,2,2,2,5,5,5,4,4,4,3,3,3,1,2,2,2,2,2,2,5,5,4,4,4,3,3,3,1,2,2,2,2,2,5,5,5,4,4,3,3,3,1,1,1,2,1,1,2,2,5,5,4,4,4,3,1,1,1,1,1,1,5,5,5,5,5,4,4,4,4,1,1,1,1,1,1,1,1,5,5,5]},{"voters":[0,0,0,1,1,1,1,1,0,1,0,0,1,0,1,0,0,1,0,1,1,1,1,0,0,1,0,1,0,1,0,0,0,0,0,0,0,0,1,1,0,0,1,0,1,0,0,0,0,0,1,1,1,0,1,0,0,0,1,1,0,0,1,0,0,0,1,1,1,0,0,0,0,1,0,1,1,0,1,1,1,0,1,0,0,0,1,0,0,1,1,1,0,0,0,0,0,1,0,0,1,0,0,0,0],"solution":[1,1,1,1,1,1,2,2,2,2,2,2,3,3,3,1,1,1,1,2,2,2,2,2,2,3,3,3,3,3,1,1,1,1,1,2,2,4,2,2,2,2,3,3,3,4,1,1,1,1,1,2,4,2,2,5,5,3,3,3,4,4,4,1,4,4,4,4,5,5,5,5,5,3,3,4,4,4,4,4,4,5,5,5,5,5,5,3,3,3,4,4,4,4,4,5,5,5,5,5,5,5,5,3,3]},{"voters":[1,0,1,0,0,0,0,0,0,0,0,1,1,0,0,0,0,0,0,0,0,0,1,1,0,0,0,0,0,0,1,1,1,1,1,0,0,0,1,0,0,0,0,1,0,0,1,0,1,1,1,0,1,1,0,0,1,1,1,1,0,1,1,1,1,1,0,1,0,0,0,1,0,0,0,1,1,1,0,1,1,0,0,1,1,0,1,0,0,0,0,0,1,1,0,0,0,0,1,0,1,0,1,0,0],"solution":[4,4,4,4,4,3,3,3,5,5,5,5,5,5,5,4,4,4,4,3,3,5,5,5,5,5,5,5,5,5,4,4,4,4,3,3,2,2,2,5,5,5,2,5,5,4,4,4,4,3,2,2,2,2,2,2,2,2,2,2,4,4,4,4,3,3,2,2,2,2,1,2,2,1,1,3,3,3,3,3,3,1,1,1,2,1,1,1,1,1,3,3,3,3,3,1,1,1,1,1,1,1,1,1,1]},{"voters":[0,0,1,1,0,0,0,1,0,1,1,1,1,0,1,1,1,1,1,1,0,1,1,1,0,1,0,1,0,1,1,1,1,0,0,0,0,0,0,0,1,1,0,0,0,0,0,0,0,1,0,0,0,0,0,1,1,0,0,1,1,0,1,0,1,0,0,0,0,0,1,0,0,1,1,1,0,0,0,0,0,0,0,1,0,0,1,0,0,1,1,0,0,1,0,0,1,0,1,1,0,0,0,0,0],"solution":[5,5,5,5,5,5,1,1,1,1,1,1,2,2,2,5,5,5,1,1,1,1,3,1,1,1,2,2,2,2,5,5,5,5,5,3,3,3,1,1,1,2,2,2,2,5,5,5,5,3,3,4,4,1,1,1,2,2,2,2,5,3,3,3,3,3,4,4,1,1,2,2,4,2,2,5,3,3,3,3,3,4,4,4,4,2,4,4,4,2,5,3,3,3,3,3,4,4,4,4,4,4,4,4,4]},{"voters":[1,0,1,1,0,0,1,0,0,1,1,1,0,1,0,1,1,1,1,1,0,0,1,1,1,0,0,0,1,0,0,0,1,0,0,1,0,1,0,0,1,1,1,0,0,0,0,0,0,1,0,0,1,0,1,1,0,1,1,0,0,1,0,0,1,0,0,1,1,0,0,0,0,0,0,1,1,0,0,0,0,0,0,0,1,0,1,0,0,1,0,0,0,0,0,0,1,1,1,1,0,0,1,0,0],"solution":[1,1,1,1,1,1,1,4,4,4,4,3,3,3,3,1,1,1,1,1,1,1,4,4,2,2,2,2,2,3,5,5,1,1,1,1,1,4,2,2,2,2,2,3,3,5,5,5,5,5,1,1,4,4,2,2,2,2,2,3,5,5,5,5,5,5,4,4,2,2,2,3,3,3,3,5,5,5,5,4,4,4,4,2,2,2,3,3,3,3,5,5,5,5,4,4,4,4,4,4,3,3,3,3,3]}];
+
+  const elGrid = document.getElementById('grid');
+  const pvEl = document.getElementById('pv');
+  const seatsEl = document.getElementById('seats');
+  const districtListEl = document.getElementById('districtList');
+  const messageEl = document.getElementById('message');
+
+  const scenarioSel = document.getElementById('scenarioSel');
+  const eraseBtn = document.getElementById('erase');
+  const clearDistrictsBtn = document.getElementById('clearDistricts');
+  const checkBtn = document.getElementById('check');
+  const undoBtn = document.getElementById('undo');
+  const unlockBtn = document.getElementById('unlock');
+  const howtoBtn = document.getElementById('howto');
+  const hintBtn = document.getElementById('hintBtn');
+  const showSolutionBtn = document.getElementById('showSolutionBtn');
+
+  const assignedCountEl = document.getElementById('assignedCount');
+  const totalCountEl = document.getElementById('totalCount');
+  const progBarEl = document.getElementById('progBar');
+
+  const scoreEl = document.getElementById('score');
+  const scoreExplainEl = document.getElementById('scoreExplain');
+
+  const missionLineEl = document.getElementById('missionLine');
+  const missionHelpEl = document.getElementById('missionHelp');
+
+  const g1LabelEl = document.getElementById('g1Label');
+  const g2LabelEl = document.getElementById('g2Label');
+
+  const confettiEl = document.getElementById('confetti');
+
+  const modalBackdrop = document.getElementById('modalBackdrop');
+  const closeHowTo = document.getElementById('closeHowTo');
+
+  const districtButtonsWrap = document.getElementById('districtButtons');
+
+  let voters = new Array(TOTAL).fill(0);
+  let dist = new Array(TOTAL).fill(0);
+  let solution = new Array(TOTAL).fill(0);
+
+  let locked = new Array(D+1).fill(false);
+  let eraser = false;
+  let undoStack = [];
+  let showingSolution = false;
+  let savedState = null;
+
+  let activeDistrict = 1;
+
+  const overlay = {
+    0: 'rgba(0,0,0,0)',
+    1: 'rgba(255,255,255,0.10)',
+    2: 'rgba(0,0,0,0.08)',
+    3: 'rgba(255,255,255,0.14)',
+    4: 'rgba(0,0,0,0.06)',
+    5: 'rgba(255,255,255,0.12)',
+  };
+
+  const idx = (r,c) => r*COLS + c;
+  const rc = (i) => [Math.floor(i/COLS), i%COLS];
+  const neighbors = (i) => {
+    const [r,c] = rc(i);
+    const out = [];
+    if (r>0) out.push(idx(r-1,c));
+    if (r<ROWS-1) out.push(idx(r+1,c));
+    if (c>0) out.push(idx(r,c-1));
+    if (c<COLS-1) out.push(idx(r,c+1));
+    return out;
+  };
+
+  const cells = [];
+  const borderEls = [];
+  const overlayEls = [];
+  const chipEls = [];
+
+  for (let i=0; i<TOTAL; i++) {
+    const cell = document.createElement('div');
+    cell.className = 'cell';
+
+    const voter = document.createElement('div');
+    voter.className = 'voter';
+
+    const ov = document.createElement('div');
+    ov.className = 'overlay';
+
+    const border = document.createElement('div');
+    border.className = 'border';
+
+    const chip = document.createElement('div');
+    chip.className = 'chip';
+
+    cell.appendChild(voter);
+    cell.appendChild(ov);
+    cell.appendChild(border);
+    cell.appendChild(chip);
+
+    cell.addEventListener('click', () => onCellClick(i));
+
+    elGrid.appendChild(cell);
+    cells.push(cell);
+    borderEls.push(border);
+    overlayEls.push(ov);
+    chipEls.push(chip);
+  }
+
+  function renderDistrictButtons() {
+    districtButtonsWrap.innerHTML = '';
+    for (let d=1; d<=D; d++) {
+      const btn = document.createElement('button');
+      btn.className = 'pillbtn';
+      btn.type = 'button';
+      btn.textContent = 'District ' + d;
+      btn.dataset.d = String(d);
+      btn.addEventListener('click', () => {
+        activeDistrict = d;
+        updateDistrictButtonState();
+      });
+      districtButtonsWrap.appendChild(btn);
+    }
+    updateDistrictButtonState();
+  }
+
+  function updateDistrictButtonState() {
+    Array.from(districtButtonsWrap.querySelectorAll('button')).forEach(b => {
+      const d = Number(b.dataset.d);
+      b.classList.toggle('on', d === activeDistrict);
+      b.textContent = locked[d] ? ('District ' + d + ' 🔒') : ('District ' + d);
+    });
+  }
+
+  function populateScenarioSel() {
+    for (let i=0; i<SCENARIOS.length; i++) {
+      const opt = document.createElement('option');
+      opt.value = String(i);
+      opt.textContent = `Challenge ${i+1}`;
+      scenarioSel.appendChild(opt);
+    }
+  }
+
+  function setScenario(i) {
+    const sc = SCENARIOS[i];
+    voters = sc.voters.slice();
+    solution = sc.solution.slice();
+
+    dist = new Array(TOTAL).fill(0);
+    locked = new Array(D+1).fill(false);
+    undoStack = [];
+    showingSolution = false;
+    savedState = null;
+    showSolutionBtn.textContent = "Reveal solution…";
+    activeDistrict = 1;
+
+    const A = voters.reduce((s,v)=>s+v,0);
+    const B = TOTAL - A;
+
+    const nameA = "Group A";
+    const nameB = "Group B";
+    g1LabelEl.textContent = nameA;
+    g2LabelEl.textContent = nameB;
+
+    let minorityName = (A < B) ? nameA : nameB;
+
+    missionLineEl.innerHTML = `You are drawing districts for the <b>smaller group</b> (<b>${minorityName}</b>).`;
+    missionHelpEl.textContent = `Goal: win at least 3 of 5 seats, even though ${minorityName} has fewer voters overall.`;
+
+    messageEl.innerHTML = `<div class="small">New challenge loaded. Start by building District 1.</div>`;
+    scoreEl.textContent = "—";
+    scoreExplainEl.textContent = "Draw districts, then click Check results.";
+
+    const rb=document.getElementById("reflectionBox"); if(rb) rb.style.display="block";
+
+    renderDistrictButtons();
+    render();
+  }
+
+  function clearDistricts() {
+    dist.fill(0);
+    locked.fill(false);
+    undoStack = [];
+    updateDistrictButtonState();
+  }
+
+  function pushUndo() {
+    undoStack.push({ dist: dist.slice(), locked: locked.slice() });
+    if (undoStack.length > 120) undoStack.shift();
+  }
+
+  function undo() {
+    if (!undoStack.length) return;
+    const prev = undoStack.pop();
+    dist = prev.dist;
+    locked = prev.locked;
+    updateDistrictButtonState();
+    render();
+    messageEl.innerHTML = `<div class="small">Undid your last change.</div>`;
+  }
+
+  function countsByDistrict() {
+    const out = Array.from({length: D+1}, ()=>({cells:0, a:0, b:0}));
+    for (let i=0; i<TOTAL; i++) {
+      const d = dist[i];
+      out[d].cells++;
+      if (d !== 0) {
+        if (voters[i] === 1) out[d].a++;
+        else out[d].b++;
+      }
+    }
+    return out;
+  }
+
+  function isConnected(dNum) {
+    const nodes = [];
+    for (let i=0; i<TOTAL; i++) if (dist[i] === dNum) nodes.push(i);
+    if (nodes.length <= 1) return true;
+    const seen = new Set();
+    const q = [nodes[0]];
+    seen.add(nodes[0]);
+    while (q.length) {
+      const cur = q.shift();
+      for (const nb of neighbors(cur)) {
+        if (dist[nb] === dNum && !seen.has(nb)) { seen.add(nb); q.push(nb); }
+      }
+    }
+    return seen.size === nodes.length;
+  }
+
+  function allAssigned(){ return dist.every(v => v !== 0); }
+  function validSizes() {
+    const c = countsByDistrict();
+    for (let d=1; d<=D; d++) if (c[d].cells !== TARGET) return false;
+    return true;
+  }
+  function validContiguity() {
+    for (let d=1; d<=D; d++) if (!isConnected(d)) return false;
+    return true;
+  }
+
+  function onCellClick(i) {
+    if (showingSolution) {
+      messageEl.innerHTML = `<div class="small warn"><b>Solution view is on.</b></div><div class="small">Hide it to keep building.</div>`;
+      return;
+    }
+
+    const currentD = dist[i];
+
+    if (currentD !== 0 && locked[currentD]) {
+      messageEl.innerHTML = `<div class="small bad"><b>District ${currentD} is locked.</b></div><div class="small">Unlock it if you want to edit.</div>`;
+      return;
+    }
+    if (currentD === 0 && locked[activeDistrict] && !eraser) {
+      messageEl.innerHTML = `<div class="small bad"><b>District ${activeDistrict} is locked.</b></div><div class="small">Choose a different district.</div>`;
+      return;
+    }
+
+    if (eraser) {
+      if (dist[i] !== 0) { pushUndo(); dist[i] = 0; render(); }
+      return;
+    }
+
+    const c = countsByDistrict();
+    if (currentD === activeDistrict) { pushUndo(); dist[i] = 0; render(); return; }
+
+    if (c[activeDistrict].cells >= TARGET) {
+      messageEl.innerHTML = `<div class="small bad"><b>District ${activeDistrict} is full</b> (${TARGET}).</div><div class="small">Pick a different district.</div>`;
+      return;
+    }
+
+    pushUndo();
+    dist[i] = activeDistrict;
+
+    const after = countsByDistrict();
+    if (after[activeDistrict].cells === TARGET) {
+      const wantLock = confirm(`District ${activeDistrict} is now full (${TARGET}). Lock it?
+
+Locking prevents edits unless you unlock.`);
+      if (wantLock) {
+        locked[activeDistrict] = true;
+        updateDistrictButtonState();
+        messageEl.innerHTML = `<div class="small ok"><b>District ${activeDistrict} locked!</b></div><div class="small">Pick the next district and keep going.</div>`;
+      } else {
+        messageEl.innerHTML = `<div class="small warn"><b>District ${activeDistrict} is full but not locked.</b></div><div class="small">You can still edit it, or lock it later.</div>`;
+      }
+    }
+    render();
+  }
+
+  function drawBorders() {
+    for (let i=0; i<TOTAL; i++) {
+      const bdr = borderEls[i];
+      const [r,c] = rc(i);
+      const d = dist[i];
+
+      const top    = (r===0)      ? (d!==0) : (dist[idx(r-1,c)] !== d);
+      const bottom = (r===ROWS-1) ? (d!==0) : (dist[idx(r+1,c)] !== d);
+      const left   = (c===0)      ? (d!==0) : (dist[idx(r,c-1)] !== d);
+      const right  = (c===COLS-1) ? (d!==0) : (dist[idx(r,c+1)] !== d);
+
+      const bw = (d===0) ? 0 : 5;
+      bdr.style.borderTop    = top    ? bw + "px solid rgba(255,255,255,0.98)" : "0";
+      bdr.style.borderBottom = bottom ? bw + "px solid rgba(255,255,255,0.98)" : "0";
+      bdr.style.borderLeft   = left   ? bw + "px solid rgba(255,255,255,0.98)" : "0";
+      bdr.style.borderRight  = right  ? bw + "px solid rgba(255,255,255,0.98)" : "0";
+      bdr.style.boxShadow = (d===0) ? "none" : "inset 0 0 0 1px rgba(0,0,0,0.45)";
+    }
+  }
+
+  function renderLeftPanel() {
+    const c = countsByDistrict();
+    districtListEl.innerHTML = '';
+    for (let d=1; d<=D; d++) {
+      const connected = isConnected(d);
+      const full = c[d].cells === TARGET;
+
+      const sizeTag = full ? `<span class="pill ok"><b>${TARGET}/${TARGET}</b></span>` : `<span class="pill">${c[d].cells}/${TARGET}</span>`;
+      const conTag = (c[d].cells <= 1) ? `<span class="pill">—</span>` : (connected ? `<span class="pill ok"><b>Connected</b></span>` : `<span class="pill bad"><b>Not connected</b></span>`);
+      const lockTag = locked[d] ? `<span class="pill ok"><b>Locked</b></span>` : `<span class="pill">Unlocked</span>`;
+      const winTag = (c[d].cells === 0) ? '' : (c[d].a > c[d].b ? `<span class="pill">A wins</span>` : `<span class="pill">B wins</span>`);
+
+      const row = document.createElement('div');
+      row.className = 'districtRow';
+      row.innerHTML = `
+        <div>
+          <div class="small"><b>District ${d}</b></div>
+          <div class="small mono">A ${c[d].a} · B ${c[d].b}</div>
+        </div>
+        <div style="display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end;">
+          ${sizeTag} ${conTag} ${lockTag} ${winTag}
+        </div>
+      `;
+      districtListEl.appendChild(row);
+    }
+  }
+
+  function renderTopStats() {
+    const A = voters.reduce((s,v)=>s+v,0);
+    const B = TOTAL - A;
+
+    pvEl.textContent = `${g1LabelEl.textContent} ${A} (${Math.round(A/TOTAL*100)}%) · ${g2LabelEl.textContent} ${B} (${Math.round(B/TOTAL*100)}%)`;
+
+    const c = countsByDistrict();
+    let aSeats = 0, bSeats = 0;
+    for (let d=1; d<=D; d++) {
+      if (c[d].cells !== TARGET) continue;
+      if (c[d].a > c[d].b) aSeats++;
+      else bSeats++;
+    }
+    seatsEl.textContent = `A ${aSeats} · B ${bSeats}`;
+  }
+
+  function renderProgress() {
+    const assigned = dist.filter(v => v !== 0).length;
+    assignedCountEl.textContent = assigned;
+    totalCountEl.textContent = TOTAL;
+    progBarEl.style.width = Math.round((assigned / TOTAL) * 100) + "%";
+  }
+
+  function renderGrid() {
+    const c = countsByDistrict();
+    for (let i=0; i<TOTAL; i++) {
+      const voterEl = cells[i].children[0];
+      const ov = overlayEls[i];
+      const chip = chipEls[i];
+
+      voterEl.style.background = voters[i] ? "var(--teal)" : "var(--purple)";
+      const d = dist[i];
+      if (d === 0) {
+        ov.style.background = "rgba(0,0,0,0)";
+      } else if (c[d].cells === TARGET && locked[d]) {
+        const margin = Math.abs(c[d].a - c[d].b);
+        const alpha = Math.min(0.40, 0.16 + (margin/21)*0.30);
+        const aWins = c[d].a > c[d].b;
+        ov.style.background = aWins ? `rgba(42,161,152,${alpha})` : `rgba(138,92,246,${alpha})`;
+      } else {
+        ov.style.background = "rgba(255,255,255,0.10)";
+      }
+
+      chip.innerHTML = d === 0 ? "" : `${d} ${locked[d] ? '<span class="lock">🔒</span>' : ''}`;
+    }
+    drawBorders();
+  }
+
+  function render() {
+    renderGrid();
+    renderTopStats();
+    renderLeftPanel();
+    renderProgress();
+    updateDistrictButtonState();
+  }
+
+  function minoritySeatsAndTotals() {
+    const c = countsByDistrict();
+    let aSeats = 0, bSeats = 0;
+    for (let d=1; d<=D; d++) {
+      if (c[d].cells !== TARGET) continue;
+      if (c[d].a > c[d].b) aSeats++;
+      else bSeats++;
+    }
+    const A = voters.reduce((s,v)=>s+v,0);
+    const B = TOTAL - A;
+    const minority_val = (A < B) ? 1 : 0;
+    const minoritySeats = (minority_val === 1) ? aSeats : bSeats;
+    return { minoritySeats };
+  }
+
+  function launchConfetti() {
+    confettiEl.innerHTML = '';
+    const colors = ["#2aa198","#8a5cf6","#111","#fff","#ffd166","#ef476f"];
+    for (let i=0; i<140; i++) {
+      const s = document.createElement('span');
+      s.style.left = (Math.random()*100) + "vw";
+      s.style.top = (-10 - Math.random()*30) + "px";
+      s.style.background = colors[Math.floor(Math.random()*colors.length)];
+      s.style.animationDelay = (Math.random()*0.4) + "s";
+      confettiEl.appendChild(s);
+    }
+    setTimeout(()=>{ confettiEl.innerHTML=''; }, 1800);
+  }
+
+  function checkResults() {
+    const problems = [];
+    if (!allAssigned()) problems.push("Some squares are still unassigned.");
+    if (!validSizes()) problems.push(`Each district must have exactly ${TARGET} squares.`);
+    if (!validContiguity()) problems.push("Each district must be connected.");
+
+    if (problems.length) {
+      messageEl.innerHTML = `<div class="small bad"><b>Not valid yet.</b></div><ul class="small" style="margin:6px 0 0 18px;">${problems.map(p => "<li>"+p+"</li>").join("")}</ul>`;
+      scoreEl.textContent = "—";
+      scoreExplainEl.textContent = "Finish a valid plan to get a score.";
+      return;
+    }
+
+    const { minoritySeats } = minoritySeatsAndTotals();
+    const score = (minoritySeats * 16) + (minoritySeats >= 3 ? 20 : 0);
+    scoreEl.textContent = score + "/100";
+    scoreExplainEl.textContent = minoritySeats >= 3 ? "Mission complete: smaller group won 3+ seats." : "Try again: adjust your packing/cracking strategy.";
+
+    if (minoritySeats >= 3) {
+      messageEl.innerHTML = `<div class="small ok"><b>You did it!</b> The smaller group won ${minoritySeats} seats.</div><div class="small">Notice how the seat outcome doesn’t match the popular vote — that’s the power of lines.</div>`;
+      launchConfetti();
+    } else {
+      messageEl.innerHTML = `<div class="small warn"><b>Valid map, but mission not met.</b></div><div class="small">Try packing the larger group into 1–2 districts and winning the rest by a little.</div>`;
+    }
+  }
+
+  function showHint() {
+    messageEl.innerHTML = `
+      <div class="small"><b>Hint:</b> Aim for three close wins (about <b>11–10</b>) and two big losses.</div>
+      <div class="small">Try building one “packed” district where the larger group wins by a lot, then draw three districts that the smaller group barely wins.</div>
+    `;
+  }
+
+  function toggleSolution() {
+    if (!showingSolution) {
+      const code = prompt("If you truly need the solution, type SOLVE to confirm:");
+      if ((code || "").trim().toUpperCase() !== "SOLVE") {
+        messageEl.innerHTML = `<div class="small">Solution not shown. Try the Hint, or keep experimenting.</div>`;
+        return;
+      }
+      savedState = { dist: dist.slice(), locked: locked.slice(), undo: undoStack.slice(), active: activeDistrict };
+      dist = solution.slice();
+      locked = new Array(D+1).fill(true);
+      undoStack = [];
+      showingSolution = true;
+      showSolutionBtn.textContent = "Hide solution";
+      messageEl.innerHTML = `<div class="small ok"><b>Solution shown.</b></div><div class="small">Study it, then hide solution to keep building.</div>`;
+      render();
+      checkResults();
+    } else {
+      if (savedState) {
+        dist = savedState.dist;
+        locked = savedState.locked;
+        undoStack = savedState.undo;
+        activeDistrict = savedState.active || 1;
+      } else {
+        dist = new Array(TOTAL).fill(0);
+        locked = new Array(D+1).fill(false);
+        undoStack = [];
+        activeDistrict = 1;
+      }
+      showingSolution = false;
+      showSolutionBtn.textContent = "Reveal solution…";
+      messageEl.innerHTML = `<div class="small">Back to your map. Keep building.</div>`;
+      render();
+    }
+  }
+
+  eraseBtn.addEventListener('click', () => {
+    if (showingSolution) return;
+    eraser = !eraser;
+    eraseBtn.textContent = "Eraser: " + (eraser ? "ON" : "OFF");
+    eraseBtn.classList.toggle('on', eraser);
+  });
+
+  undoBtn.addEventListener('click', () => { if (!showingSolution) undo(); });
+
+  clearDistrictsBtn.addEventListener('click', () => {
+    if (showingSolution) return;
+    if (!confirm("Clear all districts?")) return;
+    clearDistricts();
+    render();
+    scoreEl.textContent = "—";
+    scoreExplainEl.textContent = "Draw districts, then click Check results.";
+    messageEl.innerHTML = `<div class="small">Cleared. Try a new strategy.</div>`;
+  });
+
+  unlockBtn.addEventListener('click', () => {
+    if (showingSolution) return;
+    const d = activeDistrict;
+    if (!locked[d]) { messageEl.innerHTML = `<div class="small">District ${d} is already unlocked.</div>`; return; }
+    if (!confirm(`Unlock District ${d}?`)) return;
+    pushUndo();
+    locked[d] = false;
+    updateDistrictButtonState();
+    render();
+    messageEl.innerHTML = `<div class="small warn"><b>District ${d} unlocked.</b> Edit carefully.</div>`;
+  });
+
+const lockNowBtn = document.getElementById('lockNow');
+if (lockNowBtn) {
+  lockNowBtn.addEventListener('click', () => {
+    if (showingSolution) return;
+    const d = activeDistrict;
+    const c = countsByDistrict();
+    if (locked[d]) {
+      messageEl.innerHTML = `<div class="small">District ${d} is already locked.</div>`;
+      return;
+    }
+    if (c[d].cells !== TARGET) {
+      messageEl.innerHTML = `<div class="small bad"><b>District ${d} is not full yet.</b></div><div class="small">It needs ${TARGET} squares before it can lock.</div>`;
+      return;
+    }
+    if (!confirm(`Lock District ${d}? This prevents edits unless you unlock.`)) return;
+    locked[d] = true;
+    updateDistrictButtonState();
+    render();
+    messageEl.innerHTML = `<div class="small ok"><b>District ${d} locked!</b></div>`;
+  });
+}
+
+  checkBtn.addEventListener('click', () => {
+    if (showingSolution) {
+      messageEl.innerHTML = `<div class="small">Solution is on. Hide it to test your own map.</div>`;
+      return;
+    }
+    checkResults();
+  });
+
+  function openModal(){ modalBackdrop.style.display = "flex"; }
+  function closeModal(){ modalBackdrop.style.display = "none"; }
+  howtoBtn.addEventListener('click', openModal);
+  closeHowTo.addEventListener('click', closeModal);
+  modalBackdrop.addEventListener('click', (e)=>{ if (e.target === modalBackdrop) closeModal(); });
+
+  hintBtn.addEventListener('click', showHint);
+  showSolutionBtn.addEventListener('click', toggleSolution);
+
+  scenarioSel.addEventListener('change', () => setScenario(Number(scenarioSel.value)));
+
+  populateScenarioSel();
+  scenarioSel.value = "0";
+  setScenario(0);
+  openModal();
+})();
+</script>
+</body>
+</html>
